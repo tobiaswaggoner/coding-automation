@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Claude Code UI</title>
+    <style>
+        body {
+            font-family: monospace;
+            background-color: #1e1e1e;
+            color: #d4d4d4;
+        }
+        #terminal {
+            width: 80%;
+            margin: 20px auto;
+            border: 1px solid #333;
+            padding: 10px;
+            height: 500px;
+            overflow-y: scroll;
+            white-space: pre-wrap;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85em;
+            line-height: 1.4;
+        }
+        #input-container {
+            width: 80%;
+            margin: 0 auto;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        #input {
+            flex: 1;
+            background-color: #252526;
+            border: 1px solid #333;
+            color: #d4d4d4;
+            padding: 10px;
+        }
+        #session-info {
+            padding: 10px;
+            background-color: #252526;
+            border: 1px solid #333;
+            color: #11a8cd;
+            font-size: 0.9em;
+            white-space: nowrap;
+        }
+        #reset-btn {
+            background-color: #cd3131;
+            border: 1px solid #333;
+            color: #fff;
+            padding: 10px 15px;
+            cursor: pointer;
+            font-family: monospace;
+        }
+        #reset-btn:hover {
+            background-color: #f14c4c;
+        }
+    </style>
+</head>
+<body>
+    <div id="terminal"></div>
+    <div id="input-container">
+        <div id="session-info">Session: <span id="session-id">-</span></div>
+        <input type="text" id="input" autofocus />
+        <button id="reset-btn" title="Reset Session">Reset</button>
+    </div>
+
+    <script>
+        // Simple ANSI to HTML converter
+        function ansiToHtml(text) {
+            // Escape HTML special characters first
+            let html = text
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+            
+            // Process ANSI codes in order: RGB colors first, then standard colors, then reset
+            
+            // Handle RGB foreground colors: \x1b[38;2;r;g;bm
+            html = html.replace(/\x1b\[38;2;(\d+);(\d+);(\d+)m/g, 
+                '<span style="color: rgb($1, $2, $3)">');
+            
+            // Handle RGB background colors: \x1b[48;2;r;g;bm
+            html = html.replace(/\x1b\[48;2;(\d+);(\d+);(\d+)m/g, 
+                '<span style="background-color: rgb($1, $2, $3)">');
+            
+            // Foreground colors: \x1b[30-37m (standard colors)
+            const fgColors = {
+                '30': '#000000', // Black
+                '31': '#cd3131', // Red
+                '32': '#0dbc79', // Green
+                '33': '#e5e510', // Yellow
+                '34': '#2472c8', // Blue
+                '35': '#bc3fbc', // Magenta
+                '36': '#11a8cd', // Cyan
+                '37': '#e5e5e5', // White
+            };
+            
+            // Background colors: \x1b[40-47m
+            const bgColors = {
+                '40': '#000000',
+                '41': '#cd3131',
+                '42': '#0dbc79',
+                '43': '#e5e510',
+                '44': '#2472c8',
+                '45': '#bc3fbc',
+                '46': '#11a8cd',
+                '47': '#e5e5e5',
+            };
+            
+            // Handle bright foreground colors: \x1b[90-97m
+            const brightFgColors = {
+                '90': '#808080', // Bright black (gray) - for system messages
+                '91': '#f14c4c', // Bright red
+                '92': '#23d18b', // Bright green
+                '93': '#f5f543', // Bright yellow
+                '94': '#3b8eea', // Bright blue
+                '95': '#d670d6', // Bright magenta
+                '96': '#29b8db', // Bright cyan
+                '97': '#e5e5e5', // Bright white
+            };
+            
+            // Handle bright background colors: \x1b[100-107m
+            const brightBgColors = {
+                '100': '#666666',
+                '101': '#f14c4c',
+                '102': '#23d18b',
+                '103': '#f5f543',
+                '104': '#3b8eea',
+                '105': '#d670d6',
+                '106': '#29b8db',
+                '107': '#e5e5e5',
+            };
+            
+            // Process all color codes
+            for (const [code, color] of Object.entries(fgColors)) {
+                const regex = new RegExp(`\\x1b\\[${code}m`, 'g');
+                html = html.replace(regex, `<span style="color: ${color}">`);
+            }
+            
+            for (const [code, color] of Object.entries(bgColors)) {
+                const regex = new RegExp(`\\x1b\\[${code}m`, 'g');
+                html = html.replace(regex, `<span style="background-color: ${color}">`);
+            }
+            
+            for (const [code, color] of Object.entries(brightFgColors)) {
+                const regex = new RegExp(`\\x1b\\[${code}m`, 'g');
+                html = html.replace(regex, `<span style="color: ${color}">`);
+            }
+            
+            for (const [code, color] of Object.entries(brightBgColors)) {
+                const regex = new RegExp(`\\x1b\\[${code}m`, 'g');
+                html = html.replace(regex, `<span style="background-color: ${color}">`);
+            }
+            
+            // Convert ANSI reset codes: \x1b[0m or \x1b[m (must be last)
+            html = html.replace(/\x1b\[0?m/g, '</span>');
+            
+            // Clean up any unclosed spans at the end
+            const openSpans = (html.match(/<span/g) || []).length;
+            const closeSpans = (html.match(/<\/span>/g) || []).length;
+            if (openSpans > closeSpans) {
+                html += '</span>'.repeat(openSpans - closeSpans);
+            }
+            
+            return html;
+        }
+        
+        const terminal = document.getElementById('terminal');
+        const input = document.getElementById('input');
+        const sessionIdDisplay = document.getElementById('session-id');
+        const resetBtn = document.getElementById('reset-btn');
+        
+        // Update session ID display
+        async function updateSessionId() {
+            try {
+                const response = await fetch('/session');
+                const data = await response.json();
+                sessionIdDisplay.textContent = data.sessionId || '-';
+            } catch (error) {
+                console.error('Failed to fetch session ID:', error);
+            }
+        }
+        
+        // Reset session
+        resetBtn.addEventListener('click', async () => {
+            try {
+                await fetch('/run', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ command: '', resetSession: true }),
+                });
+                sessionIdDisplay.textContent = '-';
+                terminal.innerHTML += '<span style="color: #e5e510;">[Session reset]</span>\n';
+                terminal.scrollTop = terminal.scrollHeight;
+            } catch (error) {
+                console.error('Failed to reset session:', error);
+            }
+        });
+        
+        // Update session ID periodically
+        updateSessionId();
+        setInterval(updateSessionId, 2000);
+
+        input.addEventListener('keydown', async (e) => {
+            if (e.key === 'Enter') {
+                const command = input.value;
+                input.value = '';
+                // Escape HTML in command prompt
+                const escapedCommand = command.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                terminal.innerHTML += `<span style="color: #569cd6;">&gt;</span> ${escapedCommand}\n`;
+                terminal.scrollTop = terminal.scrollHeight;
+
+                try {
+                    const response = await fetch('/run', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ command }),
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+
+                    const reader = response.body.getReader();
+                    const decoder = new TextDecoder();
+
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) {
+                            break;
+                        }
+                        const text = decoder.decode(value, { stream: true });
+                        
+                        // Extract session ID from output if present
+                        const sessionMatch = text.match(/\[Session ID: ([^\]]+)\]/);
+                        if (sessionMatch) {
+                            sessionIdDisplay.textContent = sessionMatch[1];
+                        }
+                        
+                        // Convert ANSI escape codes to HTML
+                        const html = ansiToHtml(text);
+                        terminal.innerHTML += html;
+                        terminal.scrollTop = terminal.scrollHeight;
+                    }
+                    
+                    // Update session ID after response completes
+                    await updateSessionId();
+                } catch (error) {
+                    const errorMsg = error.message.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    terminal.innerHTML += `<span style="color: #f48771;">Error:</span> ${errorMsg}\n`;
+                    terminal.scrollTop = terminal.scrollHeight;
+                }
+            }
+        });
+    </script>
+</body>
+</html>
