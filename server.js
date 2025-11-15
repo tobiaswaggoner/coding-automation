@@ -106,8 +106,10 @@ function decodeProjectPath(encodedPath) {
 app.get('/api/projects', (req, res) => {
     try {
         const projectsDir = getClaudeProjectsDir();
+        console.log('[API] GET /api/projects - Claude projects dir:', projectsDir);
 
         if (!existsSync(projectsDir)) {
+            console.log('[API] Projects directory does not exist');
             return res.json({ projects: [] });
         }
 
@@ -116,6 +118,8 @@ app.get('/api/projects', (req, res) => {
                 const fullPath = path.join(projectsDir, name);
                 return statSync(fullPath).isDirectory();
             });
+
+        console.log('[API] Found', projectDirs.length, 'project directories');
 
         const projects = projectDirs.map(dirName => {
             const fullPath = path.join(projectsDir, dirName);
@@ -136,12 +140,13 @@ app.get('/api/projects', (req, res) => {
             };
         });
 
-        // Sort by last modified
-        projects.sort((a, b) => new Date(b.lastModified) - new Date(a.lastModified));
+        // Sort alphabetically by name
+        projects.sort((a, b) => a.name.localeCompare(b.name));
 
+        console.log('[API] Returning', projects.length, 'projects');
         res.json({ projects });
     } catch (error) {
-        console.error('Error getting projects:', error);
+        console.error('[API] Error getting projects:', error);
         res.status(500).json({ error: error.message });
     }
 });
@@ -152,12 +157,20 @@ app.get('/api/projects/:projectId/sessions', (req, res) => {
         const { projectId } = req.params;
         const projectDir = path.join(getClaudeProjectsDir(), projectId);
 
+        console.log('[API] GET /api/projects/:projectId/sessions');
+        console.log('[API]   projectId:', projectId);
+        console.log('[API]   projectDir:', projectDir);
+        console.log('[API]   exists:', existsSync(projectDir));
+
         if (!existsSync(projectDir)) {
+            console.log('[API] Project directory not found:', projectDir);
             return res.status(404).json({ error: 'Project not found' });
         }
 
         const files = readdirSync(projectDir)
             .filter(f => f.endsWith('.jsonl'));
+
+        console.log('[API] Found', files.length, 'session files');
 
         const sessions = files.map(filename => {
             const filePath = path.join(projectDir, filename);
@@ -184,9 +197,10 @@ app.get('/api/projects/:projectId/sessions', (req, res) => {
             return new Date(b.modified) - new Date(a.modified);
         });
 
+        console.log('[API] Returning', sessions.length, 'sessions (', sessions.filter(s => !s.isAgent).length, 'main,', sessions.filter(s => s.isAgent).length, 'agents)');
         res.json({ sessions });
     } catch (error) {
-        console.error('Error getting sessions:', error);
+        console.error('[API] Error getting sessions:', error);
         res.status(500).json({ error: error.message });
     }
 });
@@ -197,12 +211,20 @@ app.get('/api/sessions/:projectId/:sessionId/history', (req, res) => {
         const { projectId, sessionId } = req.params;
         const sessionFile = path.join(getClaudeProjectsDir(), projectId, `${sessionId}.jsonl`);
 
+        console.log('[API] GET /api/sessions/:projectId/:sessionId/history');
+        console.log('[API]   projectId:', projectId);
+        console.log('[API]   sessionId:', sessionId);
+        console.log('[API]   sessionFile:', sessionFile);
+
         if (!existsSync(sessionFile)) {
+            console.log('[API] Session file not found:', sessionFile);
             return res.status(404).json({ error: 'Session not found' });
         }
 
         const content = readFileSync(sessionFile, 'utf-8');
         const lines = content.split('\n').filter(l => l.trim());
+
+        console.log('[API] Parsing', lines.length, 'events from session file');
 
         const messages = [];
 
@@ -272,6 +294,8 @@ app.get('/api/sessions/:projectId/:sessionId/history', (req, res) => {
             }
         }
 
+        console.log('[API] Extracted', messages.length, 'messages from', lines.length, 'events');
+
         res.json({
             sessionId,
             projectId,
@@ -279,7 +303,7 @@ app.get('/api/sessions/:projectId/:sessionId/history', (req, res) => {
             totalEvents: lines.length
         });
     } catch (error) {
-        console.error('Error getting session history:', error);
+        console.error('[API] Error getting session history:', error);
         res.status(500).json({ error: error.message });
     }
 });
@@ -289,21 +313,25 @@ app.post('/api/sessions/switch', (req, res) => {
     try {
         const { sessionId } = req.body;
 
+        console.log('[API] POST /api/sessions/switch');
+        console.log('[API]   sessionId:', sessionId);
+
         if (!sessionId) {
+            console.log('[API] Error: sessionId required');
             return res.status(400).json({ error: 'sessionId required' });
         }
 
         currentSessionId = sessionId;
         saveSessionId(sessionId);
 
-        console.log('Switched to session:', sessionId);
+        console.log('[API] Successfully switched to session:', sessionId);
 
         res.json({
             success: true,
             sessionId: currentSessionId
         });
     } catch (error) {
-        console.error('Error switching session:', error);
+        console.error('[API] Error switching session:', error);
         res.status(500).json({ error: error.message });
     }
 });
