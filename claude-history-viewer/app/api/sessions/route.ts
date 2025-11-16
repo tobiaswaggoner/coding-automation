@@ -14,31 +14,39 @@ export async function GET(request: NextRequest) {
     if (projectsParam.length > 0) {
       query = `
         SELECT
-          session_id,
-          project_path,
-          is_agent,
-          created_at,
-          last_active,
-          event_count,
-          model
-        FROM sessions
-        WHERE project_path = ANY($1)
-        ORDER BY created_at DESC
+          s.session_id,
+          s.project_path,
+          s.is_agent,
+          s.created_at,
+          COALESCE(
+            (SELECT MIN(timestamp) FROM events WHERE session_id = s.session_id),
+            s.created_at
+          ) as last_active,
+          s.event_count,
+          s.model
+        FROM sessions s
+        WHERE s.project_path = ANY($1)
+          AND s.event_count >= 4
+        ORDER BY last_active DESC
         LIMIT $2 OFFSET $3
       `;
       params = [projectsParam, limit, offset];
     } else {
       query = `
         SELECT
-          session_id,
-          project_path,
-          is_agent,
-          created_at,
-          last_active,
-          event_count,
-          model
-        FROM sessions
-        ORDER BY created_at DESC
+          s.session_id,
+          s.project_path,
+          s.is_agent,
+          s.created_at,
+          COALESCE(
+            (SELECT MIN(timestamp) FROM events WHERE session_id = s.session_id),
+            s.created_at
+          ) as last_active,
+          s.event_count,
+          s.model
+        FROM sessions s
+        WHERE s.event_count >= 4
+        ORDER BY last_active DESC
         LIMIT $1 OFFSET $2
       `;
       params = [limit, offset];

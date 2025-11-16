@@ -10,12 +10,14 @@ interface ConversationStreamProps {
   events: ConversationEvent[];
   hasMore: boolean;
   loadMore: () => void;
+  searchQuery?: string;
 }
 
 export default function ConversationStream({
   events,
   hasMore,
   loadMore,
+  searchQuery = '',
 }: ConversationStreamProps) {
   let lastSessionId: string | null = null;
 
@@ -58,7 +60,7 @@ export default function ConversationStream({
                   model={event.model}
                 />
               )}
-              <Message event={event} />
+              <Message event={event} searchQuery={searchQuery} />
             </React.Fragment>
           );
         })}

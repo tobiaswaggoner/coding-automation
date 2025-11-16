@@ -21,8 +21,9 @@ export async function GET(request: NextRequest) {
           SUM(event_count) as total_events
         FROM sessions
         WHERE project_path ILIKE $1
+          AND event_count >= 4
         GROUP BY project_path
-        ORDER BY last_session DESC
+        ORDER BY MAX(last_active) DESC
         LIMIT $2 OFFSET $3
       `;
       params = [`%${search}%`, limit, offset];
@@ -35,8 +36,9 @@ export async function GET(request: NextRequest) {
           MAX(last_active) as last_session,
           SUM(event_count) as total_events
         FROM sessions
+        WHERE event_count >= 4
         GROUP BY project_path
-        ORDER BY last_session DESC
+        ORDER BY MAX(last_active) DESC
         LIMIT $1 OFFSET $2
       `;
       params = [limit, offset];
@@ -44,10 +46,10 @@ export async function GET(request: NextRequest) {
 
     const result = await pool.query(query, params);
 
-    // Get total count
+    // Get total count - only count sessions with at least 4 events
     const countQuery = search
-      ? 'SELECT COUNT(DISTINCT project_path) as total FROM sessions WHERE project_path ILIKE $1'
-      : 'SELECT COUNT(DISTINCT project_path) as total FROM sessions';
+      ? 'SELECT COUNT(DISTINCT project_path) as total FROM sessions WHERE project_path ILIKE $1 AND event_count >= 4'
+      : 'SELECT COUNT(DISTINCT project_path) as total FROM sessions WHERE event_count >= 4';
     const countParams = search ? [`%${search}%`] : [];
     const countResult = await pool.query(countQuery, countParams);
 

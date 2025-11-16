@@ -12,6 +12,8 @@ export async function GET(request: NextRequest) {
     let params;
 
     if (projectsParam.length > 0) {
+      // Filter by projects - show all sessions from those projects - newest first
+      // Only show events from sessions with at least 4 events
       query = `
         SELECT
           e.id,
@@ -28,8 +30,9 @@ export async function GET(request: NextRequest) {
         FROM events e
         JOIN sessions s ON e.session_id = s.session_id
         WHERE s.project_path = ANY($1)
+          AND s.event_count >= 4
           AND e.type IN ('user', 'assistant', 'system')
-        ORDER BY e.timestamp ASC
+        ORDER BY e.timestamp DESC
         LIMIT $2 OFFSET $3
       `;
       params = [projectsParam, limit, offset];
@@ -49,8 +52,9 @@ export async function GET(request: NextRequest) {
           s.model
         FROM events e
         JOIN sessions s ON e.session_id = s.session_id
-        WHERE e.type IN ('user', 'assistant', 'system')
-        ORDER BY e.timestamp ASC
+        WHERE s.event_count >= 4
+          AND e.type IN ('user', 'assistant', 'system')
+        ORDER BY e.timestamp DESC
         LIMIT $1 OFFSET $2
       `;
       params = [limit, offset];

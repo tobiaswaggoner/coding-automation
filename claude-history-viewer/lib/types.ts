@@ -10,8 +10,8 @@ export interface Session {
   session_id: string;
   project_path: string;
   is_agent: boolean;
-  created_at: string;
-  last_active: string;
+  created_at: string | Date;
+  last_active: string | Date;
   event_count: number;
   model: string;
 }
